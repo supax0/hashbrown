@@ -1,0 +1,64 @@
+// The map keeps every entry while it grows and after removals, a replaced
+// value is given back, and the set holds each element once.
+import hashbrown.map;
+import hashbrown.set;
+import std.panicking;
+
+def hash_of(key: &uint): uint { return *key * 2654435761 % 4294967296; }
+// Every key in one bucket: the probe sequence alone tells them apart.
+def one_hash(_key: &uint): uint { return 7; }
+def same(a: &uint, b: &uint): bool { return *a == *b; }
+
+def fill(hash: fn(&uint): uint + Send + Sync + Detached, count: uint): unit {
+    let table: mutable map<uint, uint> = new_map(hash, same);
+    let i: mutable uint = 0;
+    while (i < count) {
+        match map_insert(&mutable table, i, i * 3) with
+        | result.ok(option.none) -> { }
+        | _ -> { assert(false); };
+        i := i + 1;
+    }
+    assert(map_length(&table) == count);
+    i := 0;
+    while (i < count) {
+        if (i % 2 == 0) {
+            match map_remove(&mutable table, &i) with
+            | option.some(value) -> { assert(value == i * 3); }
+            | option.none -> { assert(false); };
+        };
+        i := i + 1;
+    }
+    i := 0;
+    while (i < count) {
+        assert(map_contains(&table, &i) == (i % 2 == 1));
+        i := i + 1;
+    }
+    assert(map_length(&table) == count / 2);
+}
+
+@@test
+def entries_survive_growth_and_removal(): unit { fill(hash_of, 5000); }
+
+@@test
+def equal_hashes_are_told_apart(): unit { fill(one_hash, 60); }
+
+@@test
+def a_replaced_value_is_given_back(): unit {
+    let table: mutable map<uint, uint> = new_map(hash_of, same);
+    match map_insert(&mutable table, 4, 40) with | result.ok(option.none) -> { } | _ -> { assert(false); };
+    match map_insert(&mutable table, 4, 41) with | result.ok(option.some(old)) -> { assert(old == 40); } | _ -> { assert(false); };
+    let key: uint = 4;
+    match map_get(&table, &key) with | option.some(now) -> { assert(now == 41); } | option.none -> { assert(false); };
+    map_clear(&mutable table);
+    assert(map_length(&table) == 0);
+}
+
+@@test
+def a_set_holds_each_element_once(): unit {
+    let seen: mutable set<uint> = new_set(hash_of, same);
+    match set_insert(&mutable seen, 9) with | result.ok(true) -> { } | _ -> { assert(false); };
+    match set_insert(&mutable seen, 9) with | result.ok(false) -> { } | _ -> { assert(false); };
+    let nine: uint = 9;
+    assert(set_length(&seen) == 1 && set_contains(&seen, &nine));
+    assert(set_remove(&mutable seen, &nine) && !set_contains(&seen, &nine));
+}
